@@ -13,7 +13,7 @@ export function createApp() {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
   app.use(cors({ origin: env.corsOrigin.split(',') }))
   app.use(express.json({ limit: '2mb' })) // Excel imports send many rows at once
-  if (env.nodeEnv !== 'test') app.use(morgan('dev'))
+  if (env.nodeEnv !== 'test') app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'))
 
   app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', fallthrough: false }))
   app.use('/api', apiRouter)
