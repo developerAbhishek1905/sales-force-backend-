@@ -11,7 +11,7 @@ export function createApp() {
   const app = express()
   // Images are loaded by the frontend from another origin, so allow cross-origin reads of /uploads.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
-  app.use(cors({ origin: env.corsOrigin.split(',') }))
+  app.use(cors({ origin: env.corsOrigins }))
   app.use(express.json({ limit: '2mb' })) // Excel imports send many rows at once
   if (env.nodeEnv !== 'test') app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'))
 
