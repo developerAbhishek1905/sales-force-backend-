@@ -1,0 +1,1065 @@
+// Field Force CRM - database schema
+// After editing:  npm run db:migrate   (creates a migration + regenerates the client)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Status {
+  ACTIVE
+  PENDING
+  INACTIVE
+}
+
+// ---------------- Address Management ----------------
+// country > state > district > city > pincode
+
+model Country {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique           // only required field
+  code      String?  @unique
+  phoneCode String?
+  status    Status   @default(ACTIVE)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  states State[]
+
+  @@map("countries")
+  distributors Distributor[]
+  outlets Outlet[]
+}
+
+model State {
+  id        Int      @id @default(autoincrement())
+  name      String
+  countryId Int
+  gstCode   String?                    // GST state code, e.g. "03"
+  status    Status   @default(ACTIVE)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  country   Country    @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  districts District[]
+
+  @@unique([countryId, name])
+  @@map("states")
+  distributors Distributor[]
+  outlets Outlet[]
+}
+
+model District {
+  id        Int      @id @default(autoincrement())
+  name      String
+  stateId   Int
+  status    Status   @default(ACTIVE)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  state  State  @relation(fields: [stateId], references: [id], onDelete: Restrict)
+  cities City[]
+
+  @@unique([stateId, name])
+  @@map("districts")
+  distributors Distributor[]
+  outlets Outlet[]
+}
+
+model City {
+  id         Int      @id @default(autoincrement())
+  name       String
+  districtId Int
+  status     Status   @default(ACTIVE)
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  district  District  @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  pincodes  Pincode[]
+  users     User[]
+  expenses  Expense[]
+
+  @@unique([districtId, name])
+  @@map("cities")
+  distributors Distributor[]
+  outlets Outlet[]
+}
+
+model Pincode {
+  id        Int      @id @default(autoincrement())
+  pincode   String
+  cityId    Int
+  status    Status   @default(ACTIVE)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  city City @relation(fields: [cityId], references: [id], onDelete: Restrict)
+
+  @@unique([cityId, pincode])
+  @@index([pincode])
+  @@map("pincodes")
+  distributors Distributor[]
+  outlets Outlet[]
+}
+
+// ---------------- User Management ----------------
+
+model User {
+  id           Int      @id @default(autoincrement())
+  firstName    String
+  lastName     String
+  email        String   @unique
+  mobile       String   @unique
+  passwordHash String
+  roles        String[] @default([])
+
+  // Employment
+  employeeCode      String?   @unique
+  employeeSuperCode String?
+  designationCode   String?
+  department        String?
+  designation       String?
+  division          String?
+  zone              String?
+  travelPolicy      String?
+  level             String?
+  joiningDate       DateTime? @db.Date
+  dateOfBirth       DateTime? @db.Date
+  confirmationDate  DateTime? @db.Date
+  leavingDate       DateTime? @db.Date
+
+  reportingToId Int?
+  reportingTo   User?  @relation("Reporting", fields: [reportingToId], references: [id], onDelete: SetNull)
+  reportees     User[] @relation("Reporting")
+
+  // Leave balances
+  elBalance      Float @default(0)
+  clBalance      Float @default(0)
+  slBalance      Float @default(0)
+  compOffBalance Float @default(0)
+
+  // Field work
+  baseLocation  String?
+  baseLatitude  Float?
+  baseLongitude Float?
+  cities        City[]
+
+  appraisals      Appraisal[]  @relation("AppraisalUser")
+  ratedAppraisals Appraisal[]  @relation("AppraisalRatedBy")
+  resignations    Resignation[]
+  leaves          Leave[]
+  expenses        Expense[]  @relation("ExpenseUser")
+  approvedExpenses Expense[] @relation("ExpenseApprover")
+  estimates       Estimate[] @relation("EstimateUser")
+  invoices        Invoice[]  @relation("InvoiceUser")
+  payments        Payment[]  @relation("PaymentUser")
+  attendances     Attendance[] @relation("AttendanceUser")
+  approvedAttendances Attendance[] @relation("AttendanceApprover")
+
+  // Access
+  attendanceSummaryReport Boolean @default(false)
+  tourPlan                Boolean @default(false)
+
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+  distributorsSales      Distributor[] @relation("DistributorSales")
+  distributorsSupervised Distributor[] @relation("DistributorSupervisor")
+  outletAssignments OutletAssignee[] @relation("OutletAssignee")
+}
+
+// ---------------- Product Management ----------------
+// Rows of Category / SubCategory / Brand / Unit / Product are soft-deleted (deletedAt), never removed.
+
+model Category {
+  id        Int       @id @default(autoincrement())
+  name      String
+  ranking   Int?
+  image     String?
+  sapCode   String?
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  subCategories SubCategory[]
+  products      Product[]
+
+  @@map("categories")
+}
+
+model SubCategory {
+  id                Int       @id @default(autoincrement())
+  name              String
+  ranking           Int?
+  image             String?
+  sapCode           String?
+  categoryId        Int
+  serviceCategoryId Int?
+  status            Status    @default(ACTIVE)
+  createdBy         String?
+  updatedBy         String?
+  deletedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  category        Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  serviceCategory ServiceCategory? @relation(fields: [serviceCategoryId], references: [id], onDelete: SetNull)
+  products        Product[]
+
+  @@map("sub_categories")
+}
+
+model Brand {
+  id        Int       @id @default(autoincrement())
+  name      String
+  image     String?
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  products Product[]
+
+  @@map("brands")
+}
+
+model Unit {
+  id        Int       @id @default(autoincrement())
+  name      String
+  code      String?
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  products Product[]
+
+  @@map("units")
+}
+
+model Product {
+  id                   Int       @id @default(autoincrement())
+  name                 String
+  productCode          String?
+  ranking              Int?
+  newGroup             String?
+  subGroup             String?
+  expiryInterval       Int?
+  expiryIntervalPeriod String?   // DAYS | MONTHS | YEARS
+  displayName          String?
+  description          String?
+  specification        String?
+  image                String?
+  hsnSac               String?   // HSN | SAC
+  hsnSacNo             String?
+  partNo               String?
+  productNo            String?
+  modelNo              String?
+  phase                String?
+  sucDel               String?
+  sapCode              String?
+  categoryId           Int?
+  subCategoryId        Int?
+  brandId              Int?
+  unitId               Int?
+  branchId             Int?
+  status               Status    @default(ACTIVE)
+  createdBy            String?
+  updatedBy            String?
+  deletedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  subCategory SubCategory? @relation(fields: [subCategoryId], references: [id], onDelete: SetNull)
+  estimateDetails EstimateDetail[]
+  invoiceDetails  InvoiceDetail[]
+  brand       Brand?       @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  unit        Unit?        @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  branch      Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@map("products")
+}
+
+// Stock data (hard delete). SAP Stock is a copy of what SAP reports.
+model SapStock {
+  id                     Int      @id @default(autoincrement())
+  productSapCode         String
+  productDescription     String?
+  productCategorySapCode String?
+  productCategoryName    String?
+  warehouseCode          String?
+  warehouseName          String?
+  instockQty             Float    @default(0)
+  value                  Float    @default(0)
+  itmRemarks             String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@map("sap_stocks")
+}
+
+model OpeningStock {
+  id              Int      @id @default(autoincrement())
+  itemCode        String
+  itemDescription String?
+  itemGroup       String?
+  warehouseName   String?
+  branchId        Int?
+  openingStock    Float    @default(0)
+  openOrderQty    Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@map("opening_stocks")
+}
+
+model BranchOpeningQuantity {
+  id              Int      @id @default(autoincrement())
+  itemCode        String
+  itemDescription String?
+  itemGroup       String?
+  branchId        Int
+  qtyMonth        String?  // "YYYY-MM"
+  openOrderQty    Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@map("branch_opening_quantities")
+}
+
+model Warehouse {
+  id            Int      @id @default(autoincrement())
+  warehouseCode String   @unique
+  warehouseName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  branches Branch[]
+
+  @@map("warehouses")
+}
+
+// ---------------- Masters used by other modules ----------------
+// Small lookup tables that products / sub-categories point to.
+
+// ---------------- HR Management ----------------
+
+model Department {
+  id        Int       @id @default(autoincrement())
+  name      String
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("departments")
+}
+
+model Designation {
+  id        Int       @id @default(autoincrement())
+  name      String
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("designations")
+}
+
+model Division {
+  id        Int       @id @default(autoincrement())
+  name      String
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  resignations Resignation[]
+
+  @@map("divisions")
+}
+
+model Branch {
+  id          Int       @id @default(autoincrement())
+  name        String
+  code        String?
+  warehouseId Int?
+  status      Status    @default(ACTIVE)
+  createdBy   String?
+  updatedBy   String?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  warehouse               Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  products                Product[]
+  openingStocks           OpeningStock[]
+  branchOpeningQuantities BranchOpeningQuantity[]
+  resignations            Resignation[]
+  holidays                Holiday[]
+
+  @@map("branches")
+  distributors Distributor[]
+}
+
+model Appraisal {
+  id               Int      @id @default(autoincrement())
+  userId           Int
+  weightageId      Int?     // no Weightage master yet: plain number
+  year             Int?
+  target           Float?
+  achievement      Float?
+  actual           Float?
+  rating           Float?
+  ratingById       Int?
+  appraisalType    String?
+  appraisalSession String?
+  remark           String?
+  grade            String?
+  kra              String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user     User  @relation("AppraisalUser", fields: [userId], references: [id], onDelete: Cascade)
+  ratingBy User? @relation("AppraisalRatedBy", fields: [ratingById], references: [id], onDelete: SetNull)
+
+  @@map("appraisals")
+}
+
+model Resignation {
+  id               Int       @id @default(autoincrement())
+  submitDate       DateTime  @db.Date
+  userId           Int
+  divisionId       Int?
+  branchId         Int?
+  employeeCode     String?
+  notice           String?
+  dateOfJoining    DateTime? @db.Date
+  lastWorkingDate  DateTime? @db.Date
+  cugSimNo         String?
+  reason           String?
+  personalEmail    String?
+  personalMobile   String?
+  address          String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  division Division? @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+  branch   Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@map("resignations")
+}
+
+model Leave {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  fromDate    DateTime @db.Date
+  toDate      DateTime @db.Date
+  type        String?
+  balType     String?
+  reason      String?
+  leaveStatus String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  status      Status   @default(ACTIVE)    // the active / inactive switch
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("leaves")
+}
+
+model Holiday {
+  id          Int       @id @default(autoincrement())
+  name        String
+  holidayDate DateTime  @db.Date
+  branchId    Int?      // empty = every branch
+  status      Status    @default(ACTIVE)
+  createdBy   String?
+  updatedBy   String?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@map("holidays")
+}
+
+// One row per punch-in / punch-out of an employee (feeds both attendance reports).
+model Attendance {
+  id                Int       @id @default(autoincrement())
+  userId            Int
+  punchinDate       DateTime  @db.Date
+  punchinTime       String?   // HH:MM
+  punchinLatitude   Float?
+  punchinLongitude  Float?
+  punchinAddress    String?
+  punchinImage      String?
+  punchinSummary    String?
+  punchinFrom       String?
+  punchoutDate      DateTime? @db.Date
+  punchoutTime      String?
+  punchoutLatitude  Float?
+  punchoutLongitude Float?
+  punchoutAddress   String?
+  punchoutImage     String?
+  punchoutSummary   String?
+  beatId            Int?      // no Beats table yet: plain number
+  workedTime        String?   // HH:MM
+  approveRejectById Int?
+  flag              String?
+  workingType       String?
+  attendanceStatus  String?
+  remarkStatus      String?
+  status            Status    @default(ACTIVE)
+  deletedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user            User  @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  approveRejectBy User? @relation("AttendanceApprover", fields: [approveRejectById], references: [id], onDelete: SetNull)
+
+  @@index([userId, punchinDate])
+  @@map("attendances")
+}
+
+// ---------------- Account ----------------
+
+// Minimal customer master (name only for now); the Customers module will add the rest.
+model Customer {
+  id        Int       @id @default(autoincrement())
+  name      String
+  status    Status    @default(ACTIVE)
+  createdBy String?
+  updatedBy String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  estimates Estimate[]
+  invoices  Invoice[]
+  payments  Payment[]
+
+  @@map("customers")
+}
+
+model PaymentTerm {
+  id           Int      @id @default(autoincrement())
+  name         String
+  numberOfDays Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  estimates Estimate[]
+  invoices  Invoice[]
+
+  @@map("payment_terms")
+}
+
+// Small lists managed inside the Expense Type sub-module; Expense Type picks one of each.
+model ExpenseClass {
+  id        Int      @id @default(autoincrement())
+  name      String
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expenseTypes ExpenseType[]
+
+  @@map("expense_classes")
+}
+
+model AllowanceType {
+  id        Int      @id @default(autoincrement())
+  name      String
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expenseTypes ExpenseType[]
+
+  @@map("allowance_types")
+}
+
+model Payroll {
+  id        Int      @id @default(autoincrement())
+  name      String
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expenseTypes ExpenseType[]
+
+  @@map("payrolls")
+}
+
+model ExpenseType {
+  id              Int      @id @default(autoincrement())
+  name            String
+  rate            Float?
+  isDaily         Boolean  @default(false) // daily expenses are claimed by KM x rate
+  classId         Int?
+  allowanceTypeId Int?
+  payrollId       Int?
+  status          Status   @default(ACTIVE)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  expenseClass  ExpenseClass?  @relation(fields: [classId], references: [id], onDelete: SetNull)
+  allowanceType AllowanceType? @relation(fields: [allowanceTypeId], references: [id], onDelete: SetNull)
+  payroll       Payroll?       @relation(fields: [payrollId], references: [id], onDelete: SetNull)
+  expenses      Expense[]
+
+  @@map("expense_types")
+}
+
+model Expense {
+  id                Int      @id @default(autoincrement())
+  expenseTypeId     Int
+  userId            Int
+  date              DateTime @db.Date
+  rate              Float?   // copied from the expense type when it was chosen
+  claimAmount       Float    @default(0)
+  startKm           Float?
+  stopKm            Float?
+  totalKm           Float?
+  note              String?
+  checkerStatus     String   @default("PENDING")    // PENDING | APPROVED | REJECTED
+  accountantStatus  String   @default("PENDING")
+  approveAmount     Float?
+  reason            String?
+  attachments       String[] @default([]) @map("images") // pictures and documents (stored paths)
+  approveRejectById Int?
+  cityId            Int?
+  createdBy         String?
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  expenseType     ExpenseType @relation(fields: [expenseTypeId], references: [id], onDelete: Restrict)
+  user            User        @relation("ExpenseUser", fields: [userId], references: [id], onDelete: Cascade)
+  approveRejectBy User?       @relation("ExpenseApprover", fields: [approveRejectById], references: [id], onDelete: SetNull)
+  city            City?       @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  logs            ExpenseLog[]
+
+  @@map("expenses")
+}
+
+model ExpenseLog {
+  id         Int      @id @default(autoincrement())
+  expenseId  Int
+  logDate    DateTime @default(now())
+  statusType String
+  createdBy  String?
+  createdAt  DateTime @default(now())
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@map("expense_logs")
+}
+
+model Estimate {
+  id            Int       @id @default(autoincrement())
+  customerId    Int
+  placeOfSupply String?
+  estimateNo    String?   @unique
+  orderNo       String?
+  estimateDate  DateTime  @db.Date
+  paymentTermId Int?
+  dueDate       DateTime? @db.Date
+  userId        Int?
+  subTotal      Float     @default(0)
+  discountType  String    @default("PERCENT") // PERCENT | AMOUNT
+  discount      Float     @default(0)
+  discountAmount Float    @default(0)
+  tds           Float     @default(0)
+  tdsAmount     Float     @default(0)
+  adjustment    Float     @default(0)
+  grandTotal    Float     @default(0)
+  customerNotes String?
+  termsConditions String?
+  status        String    @default("DRAFT")
+  invoiceId     Int?
+  createdBy     String?
+  updatedBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  paymentTerm PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: SetNull)
+  user        User?        @relation("EstimateUser", fields: [userId], references: [id], onDelete: SetNull)
+  invoice     Invoice?     @relation("EstimateInvoice", fields: [invoiceId], references: [id], onDelete: SetNull)
+  details     EstimateDetail[]
+
+  @@map("estimates")
+}
+
+model EstimateDetail {
+  id         Int     @id @default(autoincrement())
+  estimateId Int
+  productId  Int?
+  productDec String?
+  hsnSac     String?
+  hsnSacType String?
+  quantity   Float   @default(1)
+  mrp        Float   @default(0)
+  tax        Float   @default(0)
+  taxAmount  Float   @default(0)
+  amount     Float   @default(0)
+
+  estimate Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@map("estimate_details")
+}
+
+model Invoice {
+  id            Int       @id @default(autoincrement())
+  customerId    Int
+  placeOfSupply String?
+  invoiceNo     String?   @unique
+  orderNo       String?
+  invoiceDate   DateTime  @db.Date
+  paymentTermId Int?
+  dueDate       DateTime? @db.Date
+  userId        Int?
+  subTotal      Float     @default(0)
+  discountType  String    @default("PERCENT")
+  discount      Float     @default(0)
+  discountAmount Float    @default(0)
+  tds           Float     @default(0)
+  tdsAmount     Float     @default(0)
+  adjustment    Float     @default(0)
+  grandTotal    Float     @default(0)
+  customerNotes String?
+  termsConditions String?
+  paidAmount    Float     @default(0)
+  status        String    @default("DRAFT")   // replaces status_id: no status master exists
+  createdBy     String?
+  updatedBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  paymentTerm PaymentTerm? @relation(fields: [paymentTermId], references: [id], onDelete: SetNull)
+  user        User?        @relation("InvoiceUser", fields: [userId], references: [id], onDelete: SetNull)
+  details     InvoiceDetail[]
+  estimates   Estimate[]   @relation("EstimateInvoice")
+
+  @@map("invoices")
+}
+
+model InvoiceDetail {
+  id         Int     @id @default(autoincrement())
+  invoiceId  Int
+  productId  Int?
+  productDec String?
+  hsnSac     String?
+  hsnSacType String?
+  quantity   Float   @default(1)
+  mrp        Float   @default(0)
+  tax        Float   @default(0)
+  taxAmount  Float   @default(0)
+  amount     Float   @default(0)
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@map("invoice_details")
+}
+
+model InvoiceSetting {
+  id          Int      @id @default(autoincrement())
+  invoiceLogo String?
+  invoiceEsign String?
+  companyName String
+  gstNumber   String?
+  panNumber   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  labels InvoiceLabel[]
+
+  @@map("invoice_settings")
+}
+
+model InvoiceLabel {
+  id               Int     @id @default(autoincrement())
+  invoiceSettingId Int
+  name             String
+  pageHeading      String?
+  page             String?
+
+  invoiceSetting InvoiceSetting @relation(fields: [invoiceSettingId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_labels")
+}
+
+model Payment {
+  id           Int       @id @default(autoincrement())
+  userId       Int?
+  customerId   Int?
+  customerName String?
+  paymentDate  DateTime  @db.Date
+  paymentMode  String?
+  paymentType  String?
+  bankName     String?
+  referenceNo  String?
+  amount       Float     @default(0)
+  response     String?
+  description  String?
+  filePath     String?
+  paymentStatus String   @default("PENDING")  // replaces status_id: no status master exists
+  status       Status    @default(ACTIVE)     // the active switch
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user     User?     @relation("PaymentUser", fields: [userId], references: [id], onDelete: SetNull)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  details  PaymentDetail[]
+
+  @@map("payments")
+}
+
+model PaymentDetail {
+  id        Int      @id @default(autoincrement())
+  paymentId Int
+  salesId   Int?
+  invoiceNo String?
+  amount    Float    @default(0)
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@map("payment_details")
+}
+
+// ---------------- Settings ----------------
+
+model Role {
+  id          Int       @id @default(autoincrement())
+  name        String
+  description String?
+  status      Status    @default(ACTIVE)
+  createdBy   String?
+  updatedBy   String?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+// What a role may do on one page of the app (`page` is the page's path, e.g. /hr-management/branch).
+model RolePermission {
+  id        Int     @id @default(autoincrement())
+  roleId    Int
+  page      String
+  canView   Boolean @default(false)
+  canAdd    Boolean @default(false)
+  canEdit   Boolean @default(false)
+  canDelete Boolean @default(false)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, page])
+  @@map("role_permissions")
+}
+
+model ServiceCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subCategories SubCategory[]
+
+  @@map("service_categories")
+}
+
+model Distributor {
+  id                    Int       @id @default(autoincrement())
+  // Basic information
+  legalName             String
+  tradeName             String?
+  code                  String
+  plant                 String?
+  category              String?
+  businessStatus        String?
+  businessStartDate     DateTime? @db.Date
+  shopImage             String?
+  profileImage          String?
+  // Contact
+  contactPerson         String?
+  contactDesignation    String?
+  primaryMobile         String?
+  alternateMobile       String?
+  primaryEmail          String?
+  secondaryEmail        String?
+  // Billing address
+  addressLine1          String?
+  countryId             Int?
+  stateId               Int?
+  districtId            Int?
+  cityId                Int?
+  pincodeId             Int?
+  shippingAddress       String?
+  // Business & operations
+  branchId              Int?
+  area                  String?
+  beat                  String?
+  marketClassification  String?
+  competitorBrands      String?
+  // Compliance
+  gstNumber             String?
+  panNumber             String?
+  registrationType      String?
+  documents             String[]  @default([])
+  mou                   String?
+  // Banking
+  bankName              String?
+  accountHolderName     String?
+  accountNumber         String?
+  ifscCode              String?
+  bankBranchName        String?
+  creditLimit           Float?
+  creditDays            Int?
+  avgMonthlyPurchase    Float?
+  outstandingBalance    Float?
+  paymentMethod         String?
+  cancelledCheque       String?
+  // Sales
+  monthlySalesVolume    String?
+  productCategories     String?
+  secondarySalesReport  String?
+  salesHistory          String?
+  salesExecutiveId      Int?
+  supervisorId          Int?
+  customerSegment       String?
+  // Additional
+  weeklyTaiAlert        String?
+  targetVsAchievement   String?
+  schemesUpdates        String?
+  newLaunchUpdate       String?
+  paymentAlert          String?
+  pendingOrderList      String?
+  inventoryStatus       String?
+  // Capacity
+  turnover              String?
+  staffStrength         String?
+  vehicleCapacity       String?
+  areaCoverage          String?
+  otherBrands           String?
+  warehouseSize         String?
+
+  status                Status    @default(ACTIVE)
+  createdBy             String?
+  updatedBy             String?
+  deletedAt             DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  country        Country?  @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  state          State?    @relation(fields: [stateId], references: [id], onDelete: SetNull)
+  district       District? @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  city           City?     @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  pincode        Pincode?  @relation(fields: [pincodeId], references: [id], onDelete: SetNull)
+  branch         Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  salesExecutive User?     @relation("DistributorSales", fields: [salesExecutiveId], references: [id], onDelete: SetNull)
+  supervisor     User?     @relation("DistributorSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  outlets        Outlet[]
+
+  @@map("distributors")
+}
+
+// Retailer / Workshop / Garage / Mechanic share one table; `type` says which.
+model Outlet {
+  id                Int       @id @default(autoincrement())
+  type              String
+  subType           String
+  distributorId     Int?
+  ownerName         String
+  shopName          String
+  mobile            String
+  alternateMobile   String?
+  vehicleSegments   String[]  @default([])
+  ownerPhoto        String?
+  shopPhoto         String?
+  addressLine       String
+  countryId         Int
+  stateId           Int
+  districtId        Int
+  cityId            Int
+  pincodeId         Int
+  areaName          String?
+  saathiStatus      String    @default("Not Done")
+  opportunityStatus String    @default("COLD")
+  beat              String
+  gpsLocation       String?
+  status            Status    @default(ACTIVE)
+  createdBy         String?
+  updatedBy         String?
+  deletedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  distributor Distributor? @relation(fields: [distributorId], references: [id], onDelete: SetNull)
+  country   Country  @relation(fields: [countryId], references: [id])
+  state     State    @relation(fields: [stateId], references: [id])
+  district  District @relation(fields: [districtId], references: [id])
+  city      City     @relation(fields: [cityId], references: [id])
+  pincode   Pincode  @relation(fields: [pincodeId], references: [id])
+  assignees OutletAssignee[]
+
+  @@index([type])
+  @@map("outlets")
+}
+
+model OutletAssignee {
+  id       Int    @id @default(autoincrement())
+  outletId Int
+  userId   Int
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  user   User   @relation("OutletAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, userId])
+  @@map("outlet_assignees")
+}
